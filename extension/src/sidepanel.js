@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import MarkdownIt from "markdown-it";
 import { Agent } from "./agent.js";
-import { connect } from "./anki.js";
+import { cardFaces, connect } from "./anki.js";
 import { escapeHtml, highlight, languageFromUrl } from "./highlight.js";
 import { deleteConversation, listConversations, saveConversation, titleOf } from "./history.js";
 
 const MAX_CODE_LENGTH = 20000; // 함수 몇 개 분량. 파일 전체를 통째로 보내는 실수를 막는다
+const MAX_CONTEXT_LENGTH = 60000; // 참고용 파일 전체. 넘으면 선택한 코드 주변만 남긴다 (대략 2만 토큰)
 
 const newChatButton = document.getElementById("new-chat");
 const settingsToggle = document.getElementById("toggle-settings");
@@ -73,15 +74,16 @@ function renderMessage({ type, text }) {
   return bubble;
 }
 
-function renderCode({ code, source }) {
+function renderCode({ code, source, contextLines = 0, contextTruncated = false }) {
   const box = document.createElement("div");
   box.className = "code-preview";
   box.innerHTML = codeBlockHtml(code, languageFromUrl(source?.url));
-  if (source) {
+  const contextNote = contextLines > 0 && `파일 ${contextLines}줄${contextTruncated ? "(일부)" : ""} 함께 보냄`;
+  if (source || contextNote) {
     const line = document.createElement("div");
     line.className = "source";
-    line.textContent = source.title;
-    line.title = source.url;
+    line.textContent = [source?.title, contextNote].filter(Boolean).join(" · ");
+    line.title = source?.url ?? "";
     box.append(line);
   }
   return box;
@@ -104,8 +106,146 @@ function renderEvent({ text, error = false, items = [] }) {
   return box;
 }
 
+// ---------- 카드 제안 ----------
+
+const proposalElements = new WeakMap(); // cards 항목 → 화면 요소. 저장 상태가 바뀌면 다시 그린다
+
+function renderCards(entry) {
+  const box = document.createElement("div");
+  box.className = "proposal";
+
+  entry.cards.forEach((card, index) => {
+    // Anki에 들어갈 HTML을 그대로 그린다
+    const { front, back } = cardFaces(card, entry.source);
+    const saved = Boolean(card.noteId);
+    const item = document.createElement("div");
+    item.className = saved ? "proposal-card saved" : "proposal-card";
+    item.innerHTML =
+      `<label class="card-head">` +
+      `<input type="checkbox" data-index="${index}"${saved ? " disabled" : card.checked === false ? "" : " checked"}>` +
+      `<span class="card-num">${index + 1}</span>` +
+      `<span class="card-kind">${card.kind === "compound" ? "복합" : "단순"}</span>` +
+      `<span class="card-title">${escapeHtml(card.title)}</span>` +
+      (saved ? `<span class="card-status">저장됨</span>` : "") +
+      `</label>` +
+      `<div class="card-face">${front}</div>` +
+      `<details><summary>뒷면 보기</summary><div class="card-face back">${back}</div></details>`;
+    box.append(item);
+  });
+
+  // 뒷면의 출처 링크가 사이드패널 안에서 열리지 않게 한다
+  for (const link of box.querySelectorAll("a")) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
+
+  const footer = document.createElement("div");
+  footer.className = "proposal-footer";
+  const deckSelect = document.createElement("select");
+  deckSelect.className = "deck";
+  deckSelect.append(new Option(entry.deck, entry.deck));
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "save";
+  footer.append(deckSelect, save);
+  box.append(footer);
+
+  fillDecks(deckSelect, entry.deck);
+  deckSelect.addEventListener("change", () => (entry.deck = deckSelect.value));
+  box.addEventListener("change", (event) => {
+    const checkbox = event.target.closest(".card-head input");
+    if (!checkbox) return;
+    entry.cards[checkbox.dataset.index].checked = checkbox.checked;
+    refreshProposal(box);
+  });
+  save.addEventListener("click", () => saveProposal(entry, box));
+
+  refreshProposal(box);
+  proposalElements.set(entry, box);
+  return box;
+}
+
+// Anki의 덱 목록을 채운다. 추천 덱이 아직 없으면 "(새 덱)"으로 표시한다.
+async function fillDecks(select, suggested) {
+  let decks = [];
+  try {
+    decks = (await agent?.listDecks()) ?? [];
+  } catch {
+    // Anki가 꺼져 있으면 추천 덱만 보여 준다
+  }
+  const names = decks.includes(suggested) ? decks : [suggested, ...decks];
+  select.replaceChildren(...names.map((name) => new Option(decks.includes(name) ? name : `${name} (새 덱)`, name)));
+  select.value = suggested;
+}
+
+function refreshProposal(box) {
+  const count = box.querySelectorAll(".card-head input:checked").length;
+  const save = box.querySelector(".save");
+  save.disabled = busy || count === 0;
+  save.textContent = count > 0 ? `선택한 ${count}장 저장` : "카드를 고르세요";
+  // 모두 저장했으면 저장 줄을 숨긴다
+  box.querySelector(".proposal-footer").hidden = !box.querySelector(".card-head input:not(:disabled)");
+}
+
+async function saveProposal(entry, box) {
+  if (busy || !requireAgent()) return;
+  const indices = [...box.querySelectorAll(".card-head input:checked")].map((input) => Number(input.dataset.index));
+  if (indices.length === 0) return;
+  // 화면 상태(noteId, checked)는 빼고 카드 내용만 넘긴다
+  const cards = indices.map((index) => {
+    const { noteId, checked, ...card } = entry.cards[index];
+    return card;
+  });
+  entry.deck = box.querySelector(".deck").value;
+
+  setBusy(true);
+  try {
+    if (!ankiConnected) await connectAnki();
+    await agent.saveSelected(entry.deck, cards);
+  } catch (error) {
+    addEvent(describeError(error), { error: true });
+  } finally {
+    setBusy(false);
+  }
+  await persistConversation();
+}
+
+function redrawProposal(entry) {
+  proposalElements.get(entry)?.replaceWith(renderCards(entry));
+}
+
+// 저장 결과를 미리보기에 반영한다. 글로 "저장해"라고 해도 같은 결과가 오므로 제목으로 찾는다.
+// 같은 제목이 여러 번 제안됐으면 가장 최근 제안에 붙인다.
+function markSaved(results) {
+  const proposals = transcript.filter((entry) => entry.type === "cards").reverse();
+  const changed = new Set();
+  for (const result of results.filter((item) => item.saved)) {
+    for (const entry of proposals) {
+      const card = entry.cards.find((item) => item.title === result.title && !item.noteId);
+      if (card) {
+        card.noteId = result.noteId;
+        changed.add(entry);
+        break;
+      }
+    }
+  }
+  changed.forEach(redrawProposal);
+}
+
+function markDeleted(noteIds) {
+  const changed = new Set();
+  for (const entry of transcript.filter((item) => item.type === "cards")) {
+    for (const card of entry.cards.filter((item) => noteIds.includes(item.noteId))) {
+      delete card.noteId;
+      changed.add(entry);
+    }
+  }
+  changed.forEach(redrawProposal);
+}
+
 function renderEntry(entry) {
-  const element = { code: renderCode, event: renderEvent }[entry.type]?.(entry) ?? renderMessage(entry);
+  const renderers = { code: renderCode, event: renderEvent, cards: renderCards };
+  const element = renderers[entry.type]?.(entry) ?? renderMessage(entry);
   log.append(element);
   return element;
 }
@@ -122,8 +262,15 @@ function addMessage(type, text = "") {
   return record({ type, text });
 }
 
-function addCodePreview(code, source) {
-  record({ type: "code", code, source });
+// 맥락 원문은 Claude에게 보낸 메시지에 이미 들어 있으므로 화면 기록에는 줄 수만 남긴다
+function addCodePreview(code, source, context) {
+  record({
+    type: "code",
+    code,
+    source,
+    contextLines: context ? context.text.split("\n").length : 0,
+    contextTruncated: context?.truncated ?? false,
+  });
 }
 
 function addEvent(text, { error = false, items = [] } = {}) {
@@ -146,8 +293,18 @@ function handleAgentEvent(event) {
       transcript = transcript.filter((entry) => entry !== currentEntry);
       currentBubble = null;
       break;
+    case "proposed":
+      currentBubble = null;
+      record({
+        type: "cards",
+        deck: event.deck,
+        source: event.source,
+        cards: event.cards.map((card) => ({ ...card })),
+      });
+      break;
     case "saved":
       currentBubble = null;
+      markSaved(event.results);
       addEvent(`Anki "${event.deck}" 덱에 저장`, {
         items: event.results.map((result) => ({
           text: result.saved ? result.title : `${result.title} (실패: ${result.error})`,
@@ -161,6 +318,7 @@ function handleAgentEvent(event) {
       break;
     case "deleted":
       currentBubble = null;
+      markDeleted(event.noteIds);
       addEvent(`카드 ${event.count}개 삭제`);
       break;
     case "notice":
@@ -183,6 +341,7 @@ function setBusy(value) {
   sendButton.disabled = value;
   newChatButton.disabled = value;
   historyToggle.disabled = value;
+  log.querySelectorAll(".proposal").forEach(refreshProposal);
 }
 
 function requireAgent() {
@@ -322,12 +481,31 @@ async function analyzePendingCode(guess) {
     input.value = guess; // API 키를 넣은 뒤 다시 보낼 수 있게 추측을 되돌려 둔다
     return;
   }
-  const { code, source } = pendingCode;
+  const { code, source, context } = pendingCode;
   setPendingCode(null);
 
+  // 긴 참고 자료를 앞에 두고 요청은 맨 끝에 둔다
+  const contextPart = context
+    ? `참고용 파일 전체${context.truncated ? " (길어서 선택한 코드 주변만 잘랐다)" : ""}:\n\n${fence(context.text)}\n\n`
+    : "";
   const sourceLine = source ? `\n\n출처: ${source.title} (${source.url})` : "";
   const guessPart = guess.trim() ? `\n\n내 추측:\n${guess.trim()}` : "";
-  await ask(`다음 코드에서 표식을 찾아줘.\n\n${fence(code)}${sourceLine}${guessPart}`, guess);
+  await ask(`${contextPart}다음 코드에서 표식을 찾아줘.\n\n${fence(code)}${sourceLine}${guessPart}`, guess);
+}
+
+// 선택한 코드가 들어 있는 파일 전체. 선택한 코드와 같거나 비어 있으면 보내지 않는다.
+function contextFor(code, raw = "") {
+  const full = raw.replace(/^\n+|\s+$/g, "");
+  if (!full || full === code) return null;
+  if (full.length <= MAX_CONTEXT_LENGTH) return { text: full, truncated: false };
+
+  // 선택한 코드의 첫 줄이 가운데 오도록 자르고, 잘린 앞뒤 줄은 버린다
+  const at = Math.max(0, full.indexOf(code.split("\n")[0]));
+  const start = Math.max(0, Math.min(at - MAX_CONTEXT_LENGTH / 2, full.length - MAX_CONTEXT_LENGTH));
+  const lines = full.slice(start, start + MAX_CONTEXT_LENGTH).split("\n");
+  if (start > 0) lines.shift();
+  if (start + MAX_CONTEXT_LENGTH < full.length) lines.pop();
+  return { text: lines.join("\n"), truncated: true };
 }
 
 function receiveCode(selection) {
@@ -343,9 +521,10 @@ function receiveCode(selection) {
   }
 
   const source = selection.url ? { url: selection.url, title: selection.title || selection.url } : null;
+  const context = contextFor(code, selection.context);
   startNewChat(source);
-  addCodePreview(code, source);
-  setPendingCode({ code, source });
+  addCodePreview(code, source, context);
+  setPendingCode({ code, source, context });
   input.focus();
 }
 

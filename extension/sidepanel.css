@@ -499,3 +499,123 @@ textarea:focus {
 #history-list .remove:hover {
   color: var(--danger);
 }
+
+/* ---------- 카드 제안 ---------- */
+
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 8px 10px 0;
+}
+
+.proposal-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.proposal-card.saved {
+  opacity: 0.65;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.card-head input {
+  margin: 0;
+  padding: 0;
+  accent-color: var(--amber);
+}
+
+.card-num {
+  color: var(--amber-ink);
+  font-weight: 700;
+}
+
+.card-kind {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--inline-code-bg);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.card-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.card-status {
+  color: var(--amber-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Anki 기본 카드처럼 가운데 정렬. 코드 블록 색은 cardFaces의 인라인 style이 정한다 */
+.card-face {
+  padding: 10px;
+  overflow-x: auto;
+  text-align: center;
+  font-size: 14px;
+}
+
+.card-face.back {
+  padding-top: 0;
+}
+
+.card-face a {
+  color: var(--amber-ink);
+}
+
+.proposal-card details {
+  border-top: 1px dashed var(--line);
+}
+
+.proposal-card summary {
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.proposal-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proposal-footer[hidden] {
+  display: none;
+}
+
+.proposal-footer select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.proposal-footer .save {
+  padding: 6px 12px;
+  background: var(--amber);
+  color: var(--navy);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.proposal-footer .save:hover:not(:disabled) {
+  background: #eaa920;
+}

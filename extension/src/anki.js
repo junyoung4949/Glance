@@ -67,3 +67,14 @@ export function toCodeHtml(code, language = "") {
   ].join(";");
   return `<pre style="${style}"><code>${html}</code></pre>`;
 }
+
+// 카드 앞뒷면 HTML. 사이드패널 미리보기도 이 HTML을 그대로 그려서, 저장될 모양과 같게 보인다.
+export function cardFaces(card, source = null) {
+  const sourceHtml = source?.url
+    ? `<br><br><small><a href="${toHtml(source.url)}">${toHtml(source.title || source.url)}</a></small>`
+    : "";
+  return {
+    front: toCodeHtml(card.front, card.language),
+    back: `<b>${toHtml(card.title)}</b><br>${toHtml(card.back)}${sourceHtml}`,
+  };
+}
