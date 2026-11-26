@@ -3,11 +3,15 @@ import MarkdownIt from "markdown-it";
 import { Agent } from "./agent.js";
 import { connect } from "./anki.js";
 import { escapeHtml, highlight, languageFromUrl } from "./highlight.js";
+import { deleteConversation, listConversations, saveConversation, titleOf } from "./history.js";
 
 const MAX_CODE_LENGTH = 20000; // 함수 몇 개 분량. 파일 전체를 통째로 보내는 실수를 막는다
 
 const newChatButton = document.getElementById("new-chat");
 const settingsToggle = document.getElementById("toggle-settings");
+const historyToggle = document.getElementById("toggle-history");
+const historyPanel = document.getElementById("history");
+const historyList = document.getElementById("history-list");
 const settingsForm = document.getElementById("settings");
 const apiKeyInput = document.getElementById("api-key");
 const log = document.getElementById("log");
@@ -22,8 +26,10 @@ let agent = null;
 let busy = false;
 let ankiConnected = false;
 let pendingCode = null; // 우클릭으로 가져와서 추측을 기다리는 코드
+let transcript = []; // 화면에 그린 항목. 최근 대화로 저장했다가 그대로 다시 그린다
+let conversationId = null; // 최근 대화 목록에서의 id. 첫 답변을 저장할 때 정해진다
 let currentBubble = null; // 지금 스트리밍 중인 assistant 말풍선
-let currentText = ""; // currentBubble에 지금까지 들어온 마크다운 원문
+let currentEntry = null; // currentBubble의 transcript 항목. text에 지금까지 들어온 마크다운 원문이 쌓인다
 
 // html: false라서 모델이 쓴 HTML 태그는 이스케이프된다. breaks: true는 한 줄 줄바꿈도 살린다.
 const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
@@ -56,16 +62,18 @@ function scrollToBottom() {
   log.scrollTop = log.scrollHeight;
 }
 
-function addMessage(role, text = "") {
+function renderMessage({ type, text }) {
   const bubble = document.createElement("div");
-  bubble.className = `message ${role}`;
-  bubble.textContent = text;
-  log.append(bubble);
-  scrollToBottom();
+  bubble.className = `message ${type}`;
+  if (type === "assistant") {
+    bubble.innerHTML = markdown.render(text);
+  } else {
+    bubble.textContent = text;
+  }
   return bubble;
 }
 
-function addCodePreview(code, source) {
+function renderCode({ code, source }) {
   const box = document.createElement("div");
   box.className = "code-preview";
   box.innerHTML = codeBlockHtml(code, languageFromUrl(source?.url));
@@ -76,11 +84,10 @@ function addCodePreview(code, source) {
     line.title = source.url;
     box.append(line);
   }
-  log.append(box);
-  scrollToBottom();
+  return box;
 }
 
-function addEvent(text, { error = false, items = [] } = {}) {
+function renderEvent({ text, error = false, items = [] }) {
   const box = document.createElement("div");
   box.className = error ? "event error" : "event";
   box.textContent = text;
@@ -94,23 +101,49 @@ function addEvent(text, { error = false, items = [] } = {}) {
     }
     box.append(list);
   }
-  log.append(box);
+  return box;
+}
+
+function renderEntry(entry) {
+  const element = { code: renderCode, event: renderEvent }[entry.type]?.(entry) ?? renderMessage(entry);
+  log.append(element);
+  return element;
+}
+
+// 화면에 그리면서 transcript에도 남긴다
+function record(entry) {
+  transcript.push(entry);
+  const element = renderEntry(entry);
   scrollToBottom();
+  return element;
+}
+
+function addMessage(type, text = "") {
+  return record({ type, text });
+}
+
+function addCodePreview(code, source) {
+  record({ type: "code", code, source });
+}
+
+function addEvent(text, { error = false, items = [] } = {}) {
+  record({ type: "event", text, error, items });
 }
 
 function handleAgentEvent(event) {
   switch (event.type) {
     case "text":
       if (!currentBubble) {
-        currentBubble = addMessage("assistant");
-        currentText = "";
+        currentEntry = { type: "assistant", text: "" };
+        currentBubble = record(currentEntry);
       }
-      currentText += event.delta;
-      currentBubble.innerHTML = markdown.render(currentText);
+      currentEntry.text += event.delta;
+      currentBubble.innerHTML = markdown.render(currentEntry.text);
       scrollToBottom();
       break;
     case "discard":
       currentBubble?.remove();
+      transcript = transcript.filter((entry) => entry !== currentEntry);
       currentBubble = null;
       break;
     case "saved":
@@ -149,6 +182,7 @@ function setBusy(value) {
   busy = value;
   sendButton.disabled = value;
   newChatButton.disabled = value;
+  historyToggle.disabled = value;
 }
 
 function requireAgent() {
@@ -176,6 +210,7 @@ async function ask(text, display = text) {
     setBusy(false);
     input.focus();
   }
+  await persistConversation();
 }
 
 function setPendingCode(value) {
@@ -186,7 +221,93 @@ function setPendingCode(value) {
 function startNewChat(source = null) {
   agent?.reset(source);
   setPendingCode(null);
+  transcript = [];
+  conversationId = null;
   log.replaceChildren();
+}
+
+// ---------- 최근 대화 ----------
+
+async function persistConversation() {
+  // 답변을 한 번도 받지 못한 대화(API 키 오류 등)는 남기지 않는다
+  if (!agent || !transcript.some((entry) => entry.type === "assistant")) return;
+  conversationId ??= crypto.randomUUID();
+  try {
+    await saveConversation({
+      id: conversationId,
+      title: titleOf(transcript),
+      source: agent.source,
+      updatedAt: Date.now(),
+      transcript,
+      agent: agent.snapshot(),
+    });
+  } catch (error) {
+    addEvent(`최근 대화를 저장하지 못했습니다: ${error.message}`, { error: true });
+  }
+  if (!historyPanel.hidden) await renderHistory();
+}
+
+function formatTime(time) {
+  const minutes = Math.floor((Date.now() - time) / 60000);
+  if (minutes < 1) return "방금";
+  if (minutes < 60) return `${minutes}분 전`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}시간 전`;
+  return new Date(time).toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+}
+
+async function renderHistory() {
+  const conversations = await listConversations();
+  if (conversations.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "아직 저장된 대화가 없습니다.";
+    historyList.replaceChildren(empty);
+    return;
+  }
+
+  historyList.replaceChildren(
+    ...conversations.map((conversation) => {
+      const item = document.createElement("li");
+      item.classList.toggle("current", conversation.id === conversationId);
+
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "open";
+      open.dataset.id = conversation.id;
+      const title = document.createElement("span");
+      title.className = "item-title";
+      title.textContent = conversation.title;
+      const meta = document.createElement("span");
+      meta.className = "item-meta";
+      meta.textContent = [conversation.source?.title, formatTime(conversation.updatedAt)].filter(Boolean).join(" · ");
+      open.append(title, meta);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove";
+      remove.dataset.id = conversation.id;
+      remove.title = "목록에서 지우기";
+      remove.textContent = "×";
+
+      item.append(open, remove);
+      return item;
+    })
+  );
+}
+
+async function openConversation(id) {
+  if (busy) return;
+  const conversation = (await listConversations()).find((item) => item.id === id);
+  if (!conversation) return;
+
+  startNewChat();
+  agent?.restore(conversation.agent);
+  conversationId = conversation.id;
+  transcript = conversation.transcript;
+  transcript.forEach(renderEntry);
+  historyPanel.hidden = true;
+  scrollToBottom();
+  input.focus();
 }
 
 // 코드 안에 ```가 있어도 깨지지 않도록 코드 속 가장 긴 백틱보다 긴 펜스를 쓴다
@@ -283,6 +404,23 @@ log.addEventListener("click", async (event) => {
 
 settingsToggle.addEventListener("click", () => {
   settingsForm.hidden = !settingsForm.hidden;
+});
+
+historyToggle.addEventListener("click", async () => {
+  if (historyPanel.hidden) await renderHistory();
+  historyPanel.hidden = !historyPanel.hidden;
+});
+
+historyList.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-id]");
+  if (!button) return;
+  if (button.classList.contains("remove")) {
+    await deleteConversation(button.dataset.id);
+    if (button.dataset.id === conversationId) conversationId = null;
+    await renderHistory();
+  } else {
+    await openConversation(button.dataset.id);
+  }
 });
 
 settingsForm.addEventListener("submit", async (event) => {

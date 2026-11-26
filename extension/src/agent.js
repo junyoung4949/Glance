@@ -165,6 +165,21 @@ export class Agent {
     this.savedNoteIds = new Set();
   }
 
+  // 최근 대화 저장용. 불러온 뒤에도 "저장해", "2번 지워줘"를 이어서 할 수 있게 대화 상태를 통째로 담는다.
+  snapshot() {
+    return {
+      messages: this.messages,
+      source: this.source,
+      savedNoteIds: [...this.savedNoteIds],
+    };
+  }
+
+  restore({ messages = [], source = null, savedNoteIds = [] }) {
+    this.messages = structuredClone(messages);
+    this.source = source;
+    this.savedNoteIds = new Set(savedNoteIds);
+  }
+
   async send(text) {
     this.messages.push({ role: "user", content: text });
     let jsonRetries = 0;
