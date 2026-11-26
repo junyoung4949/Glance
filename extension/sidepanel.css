@@ -1,0 +1,409 @@
+/* 아이콘 색: 앰버 #f5b83d 바탕 위의 네이비 #1b2440 카드 */
+:root {
+  --amber: #f5b83d;
+  --amber-soft: #fdf3dc;
+  --amber-line: #f0dcaa;
+  --amber-ink: #7a5a17;
+  --navy: #1b2440;
+  --navy-2: #29324c;
+  --bg: #fbf8f1;
+  --surface: #ffffff;
+  --ink: #1b2440;
+  --muted: #6b7080;
+  --line: #ebe4d4;
+  --code-bg: #1b2440;
+  --code-head: #232d4d;
+  --code-ink: #e6e9f2;
+  --inline-code-bg: #f3ecdb;
+  --danger: #c0392b;
+  --danger-soft: #fdecea;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --amber-soft: rgba(245, 184, 61, 0.1);
+    --amber-line: rgba(245, 184, 61, 0.3);
+    --amber-ink: #f5c766;
+    --bg: #121829;
+    --surface: #1b2440;
+    --ink: #e8eaf0;
+    --muted: #9aa1b5;
+    --line: #2b3554;
+    --code-bg: #0e1424;
+    --code-head: #161e35;
+    --inline-code-bg: #2b3554;
+    --danger: #ff8a7a;
+    --danger-soft: #3a1f25;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font: 13px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+select,
+input,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* ---------- 헤더 ---------- */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+header .title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+header .title img {
+  border-radius: 5px;
+}
+
+button {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+header button:hover {
+  background: var(--amber-soft);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+input,
+textarea {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  outline: none;
+}
+
+input:focus,
+textarea:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 25%, transparent);
+}
+
+/* ---------- 설정 ---------- */
+
+#settings {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--amber-soft);
+}
+
+#settings[hidden] {
+  display: none;
+}
+
+#settings label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+#settings button {
+  background: var(--navy);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ---------- 대화 ---------- */
+
+#log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 10px;
+}
+
+.hint {
+  margin-top: 18vh;
+  text-align: center;
+  color: var(--muted);
+}
+
+.hint img {
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(27, 36, 64, 0.15);
+}
+
+.hint p {
+  margin: 12px 0 0;
+}
+
+.hint b {
+  color: var(--ink);
+}
+
+.hint .sub {
+  font-size: 12px;
+}
+
+.message {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message.user {
+  margin-left: 28px;
+  border: 1px solid var(--amber-line);
+  background: var(--amber-soft);
+}
+
+.message.assistant {
+  margin-right: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  /* 줄바꿈은 마크다운 렌더러(breaks: true)가 <br>로 만든다 */
+  white-space: normal;
+}
+
+.message.assistant > :first-child {
+  margin-top: 0;
+}
+
+.message.assistant > :last-child {
+  margin-bottom: 0;
+}
+
+.message.assistant p,
+.message.assistant ul,
+.message.assistant ol,
+.message.assistant blockquote {
+  margin: 0 0 8px;
+}
+
+.message.assistant ul,
+.message.assistant ol {
+  padding-left: 18px;
+}
+
+.message.assistant li + li {
+  margin-top: 4px;
+}
+
+.message.assistant ol > li {
+  margin-bottom: 10px;
+}
+
+.message.assistant li::marker {
+  color: var(--amber-ink);
+  font-weight: 700;
+}
+
+.message.assistant strong {
+  font-weight: 700;
+}
+
+/* "**카드**", "**저장할까요?**" 같은 섹션 라벨 */
+.message.assistant p > strong:only-child {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--navy);
+  font-size: 12px;
+}
+
+.message.assistant blockquote {
+  padding: 4px 10px;
+  border-left: 3px solid var(--amber);
+  color: var(--muted);
+}
+
+.message.assistant :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--inline-code-bg);
+  font: 12px/1.5 var(--mono);
+  word-break: break-word;
+}
+
+.message.assistant a {
+  color: var(--amber-ink);
+}
+
+/* ---------- 코드 블록 (답변과 미리보기 공용) ---------- */
+
+.code-block {
+  margin: 6px 0 10px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  overflow: hidden;
+  box-shadow: 0 1px 0 rgba(27, 36, 64, 0.08);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 12px;
+  background: var(--code-head);
+  font: 11px/1.4 var(--mono);
+  color: var(--amber);
+  text-transform: lowercase;
+}
+
+.code-head .copy {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: #a9b0c4;
+  font: 11px/1.4 system-ui, sans-serif;
+}
+
+.code-head .copy:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font: 12px/1.6 var(--mono);
+  tab-size: 4;
+}
+
+.code-block pre code {
+  white-space: pre;
+}
+
+.code-block pre::-webkit-scrollbar {
+  height: 8px;
+}
+
+.code-block pre::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* 가져온 코드: 사용자 쪽으로 붙인다 */
+.code-preview {
+  margin: 0 0 10px 28px;
+}
+
+.code-preview .code-block {
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.code-preview .code-block pre {
+  max-height: 260px;
+}
+
+.code-preview .source {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 이벤트 ---------- */
+
+.event {
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--amber-line);
+  border-left: 3px solid var(--amber);
+  border-radius: 8px;
+  background: var(--amber-soft);
+  font-size: 12px;
+}
+
+.event.error {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.event ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.event .failed {
+  color: var(--danger);
+}
+
+/* ---------- 입력 ---------- */
+
+#composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#composer textarea {
+  flex: 1;
+  resize: none;
+}
+
+#send {
+  padding: 8px 14px;
+  background: var(--amber);
+  color: var(--navy);
+  font-weight: 700;
+}
+
+#send:hover:not(:disabled) {
+  background: #eaa920;
+}
