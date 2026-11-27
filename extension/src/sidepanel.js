@@ -108,6 +108,7 @@ function renderEvent({ text, error = false, items = [] }) {
 
 // ---------- 카드 제안 ----------
 
+const KIND_LABELS = { simple: "단순", compound: "복합", name: "이름" };
 const proposalElements = new WeakMap(); // cards 항목 → 화면 요소. 저장 상태가 바뀌면 다시 그린다
 
 function renderCards(entry) {
@@ -124,7 +125,7 @@ function renderCards(entry) {
       `<label class="card-head">` +
       `<input type="checkbox" data-index="${index}"${saved ? " disabled" : card.checked === false ? "" : " checked"}>` +
       `<span class="card-num">${index + 1}</span>` +
-      `<span class="card-kind">${card.kind === "compound" ? "복합" : "단순"}</span>` +
+      `<span class="card-kind">${KIND_LABELS[card.kind] ?? "단순"}</span>` +
       `<span class="card-title">${escapeHtml(card.title)}</span>` +
       (saved ? `<span class="card-status">저장됨</span>` : "") +
       `</label>` +
